@@ -12,6 +12,4 @@ public record SubscriptionViewModel(
     [property: Description("The event type to be subscribed to")]
     EventType EventType,
     [property: Description("This will be invoked by the API after an event is done")]
-    string CallbackUrl, 
-    [property: Description("The secret for the subscriber")]
-    string? Secret);
+    string CallbackUrl);

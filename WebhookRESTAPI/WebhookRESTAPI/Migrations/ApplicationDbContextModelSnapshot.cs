@@ -17,10 +17,54 @@ namespace WebhookRESTAPI.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.0")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+            modelBuilder.Entity("WebhookRESTAPI.Features.Webhooks.Models.Delivery", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("LastError")
+                        .HasColumnType("text");
+
+                    b.Property<int?>("LastStatusCode")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("LastUpdated")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("SubscriptionId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EventId");
+
+                    b.HasIndex("SubscriptionId");
+
+                    b.HasIndex("Status", "NextAttemptAt");
+
+                    b.ToTable("Deliveries");
+                });
 
             modelBuilder.Entity("WebhookRESTAPI.Features.Webhooks.Models.Event", b =>
                 {
@@ -82,6 +126,9 @@ namespace WebhookRESTAPI.Migrations
                     b.Property<string>("Secret")
                         .HasColumnType("text");
 
+                    b.Property<bool>("SecretIsProtected")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("SubscriberId")
                         .HasColumnType("uuid");
 
@@ -96,6 +143,25 @@ namespace WebhookRESTAPI.Migrations
                     b.HasIndex("SubscriberId");
 
                     b.ToTable("Subscriptions");
+                });
+
+            modelBuilder.Entity("WebhookRESTAPI.Features.Webhooks.Models.Delivery", b =>
+                {
+                    b.HasOne("WebhookRESTAPI.Features.Webhooks.Models.Event", "Event")
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("WebhookRESTAPI.Features.Webhooks.Models.Subscription", "Subscription")
+                        .WithMany()
+                        .HasForeignKey("SubscriptionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Event");
+
+                    b.Navigation("Subscription");
                 });
 #pragma warning restore 612, 618
         }
