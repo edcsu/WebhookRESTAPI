@@ -109,6 +109,7 @@ namespace WebhookRESTAPI.Features.Webhooks.Endpoints
                     EventType = createModel.EventType,
                     CallbackUrl = createModel.CallbackUrl,
                     Secret = createModel.Secret,
+                    IsActive = true,
                     CreatedAt = DateTimeOffset.UtcNow,
                     LastUpdated = DateTimeOffset.UtcNow,
                 };
@@ -193,7 +194,7 @@ namespace WebhookRESTAPI.Features.Webhooks.Endpoints
                 }
 
                 var subscription= await dbContext.Subscriptions
-                                            .FirstOrDefaultAsync(sub => sub.SubscriberId == subscriptionId && sub.IsActive, cancellationToken);
+                                            .FirstOrDefaultAsync(sub => sub.Id == subscriptionId && sub.IsActive, cancellationToken);
                 if (subscription is null)
                     return Results.NotFound();
                 
@@ -242,7 +243,7 @@ namespace WebhookRESTAPI.Features.Webhooks.Endpoints
                 }
                 
                 var subscription= await dbContext.Subscriptions
-                                            .FirstOrDefaultAsync(sub => sub.SubscriberId == subscriptionId && sub.IsActive, cancellationToken);
+                                            .FirstOrDefaultAsync(sub => sub.Id == subscriptionId && sub.IsActive, cancellationToken);
                 if (subscription is null)
                     return Results.NotFound();
                 
