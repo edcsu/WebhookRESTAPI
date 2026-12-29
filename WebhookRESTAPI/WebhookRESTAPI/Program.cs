@@ -9,6 +9,7 @@ using Serilog.Templates.Themes;
 using SerilogTracing;
 using SerilogTracing.Expressions;
 using WebhookRESTAPI.Core;
+using WebhookRESTAPI.Core.Security;
 using WebhookRESTAPI.Data;
 using WebhookRESTAPI.Features.Webhooks.Endpoints;
 
@@ -16,7 +17,7 @@ namespace WebhookRESTAPI
 {
     public class Program
     {
-        public static void Main(string[] args)
+        public static async Task Main(string[] args)
         {
             Log.Logger = new LoggerConfiguration()
                 .MinimumLevel.Override("Microsoft.AspNetCore.Hosting", LogEventLevel.Warning)
@@ -43,6 +44,8 @@ namespace WebhookRESTAPI
 
                 builder.AddApiServices();
 
+                builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
+
                 builder.Services.AddSerilog();
                 
                 builder.Services.Configure<JsonOptions>(options =>
@@ -51,49 +54,49 @@ namespace WebhookRESTAPI
                 });
                 
                 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-                builder.Services.AddEndpointsApiExplorer();
-                builder.Services.AddSwaggerGen();
                 builder.Services.AddOpenApi();
 
                 var app = builder.Build();
                 
+                // Stops startup right away if the encryption key is missing or wrong.
+                var protector = app.Services.GetRequiredService<ISecretProtector>();
+
+                app.UseSecurityHeaders();
+                app.UseTrustedProxies();
+                app.UseExceptionHandler();
+                app.UseRouting();
                 app.UseCors(ApiConstants.AllowedClients);
+                app.UseRateLimiter();
 
                 // Configure the HTTP request pipeline.
-                if (app.Environment.IsDevelopment())
-                {
-                }
-                app.MapOpenApi();
+                app.MapOpenApi()
+                    .WithSecurityHeadersPolicy(ApiConstants.DocsHeaderPolicy);
 
-                app.MapScalarApiReference(options =>
+                app.MapScalarApiReference("/docs", options =>
                 {
                     options.Title = "Webhook API";
                     options.Theme = ScalarTheme.Default;
                     options.ShowSidebar = true;
                     options.DarkMode = true;
-                    options.EndpointPathPrefix = "/docs/{documentName}";
                     options.DefaultHttpClient = new(ScalarTarget.CSharp, ScalarClient.HttpClient);
-                });
+                })
+                .WithSecurityHeadersPolicy(ApiConstants.DocsHeaderPolicy);
 
                 app.UseHttpsRedirection();
 
                 app.UseAuthorization();
 
-                SeedData.Initialize(app);
+                await SeedData.InitializeAsync(app.Services, protector, app.Lifetime.ApplicationStopping);
 
                 app.MapWebhookEndpoints();
 
-                app.Run();
+                await app.RunAsync();
             }
-            catch (Exception exception)
+            // EF tools stop the app on purpose with HostAbortedException, so let that one through.
+            catch (Exception exception) when (exception is not HostAbortedException)
             {
-                var type = exception.GetType().Name;
-                if (type.Equals("StopTheHostException", StringComparison.OrdinalIgnoreCase))
-                {
-                    throw;
-                }
-
                 Log.Fatal(exception, "Unknown exception");
+                Environment.ExitCode = 1;
             }
             finally
             {

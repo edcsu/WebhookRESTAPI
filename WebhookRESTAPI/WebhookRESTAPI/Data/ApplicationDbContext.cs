@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using System.Net;
 using WebhookRESTAPI.Features.Webhooks.Models;
 
@@ -39,10 +39,15 @@ namespace WebhookRESTAPI.Data
 
             modelBuilder.Entity<Subscription>()
                 .HasIndex(it => it.LastUpdated);
+
+            modelBuilder.Entity<Delivery>()
+                .HasIndex(it => new { it.Status, it.NextAttemptAt });
         }
 
         public DbSet<Event> Events { get; set; }
 
         public DbSet<Subscription> Subscriptions { get; set; }
+
+        public DbSet<Delivery> Deliveries { get; set; }
     }
 }

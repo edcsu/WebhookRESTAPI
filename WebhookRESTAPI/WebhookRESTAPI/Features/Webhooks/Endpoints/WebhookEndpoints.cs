@@ -1,13 +1,14 @@
-﻿using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using System.Net.Mime;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using WebhookRESTAPI.Core;
 using WebhookRESTAPI.Core.Extensions;
+using WebhookRESTAPI.Core.Security;
 using WebhookRESTAPI.Data;
+using WebhookRESTAPI.Features.Webhooks.Deliveries;
 using WebhookRESTAPI.Features.Webhooks.Models;
 using WebhookRESTAPI.Features.Webhooks.ViewModels;
-using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace WebhookRESTAPI.Features.Webhooks.Endpoints
 {
@@ -20,7 +21,7 @@ namespace WebhookRESTAPI.Features.Webhooks.Endpoints
 
             group.MapPost("/{eventType}", async (
                 string eventType,
-                [FromServices] ApplicationDbContext dbContext,
+                [FromServices] DeliveryScheduler scheduler,
                 HttpRequest request,
                 CancellationToken cancellationToken) =>
             {
@@ -68,23 +69,15 @@ namespace WebhookRESTAPI.Features.Webhooks.Endpoints
                     );
                 }
 
-                var newEvent = new Event
-                {
-                    EventType = Enum.Parse<EventType>(eventType),
-                    Payload = requestBody,
-                    CreatedAt = DateTimeOffset.UtcNow,
-                    Timestamp = DateTimeOffset.UtcNow,
-                    LastUpdated = DateTimeOffset.UtcNow,
-                };
-
-                await dbContext.Events.AddAsync(newEvent, cancellationToken);
-                await dbContext.SaveChangesAsync(cancellationToken);
+                await scheduler.SaveEventAsync(Enum.Parse<EventType>(eventType), requestBody, cancellationToken);
 
                 return Results.Ok();
             })
             .WithTags(groupName)
             .WithDescription("Creates a webhook event")
             .WithSummary("Create a webhook event")
+            .RequireRateLimiting(RateLimiting.Events)
+            .Produces(StatusCodes.Status429TooManyRequests)
             .Produces(StatusCodes.Status200OK)
             .ProducesValidationProblem()
             .Produces(StatusCodes.Status500InternalServerError)
@@ -94,6 +87,8 @@ namespace WebhookRESTAPI.Features.Webhooks.Endpoints
                 [FromBody] SubscriptionCreateModel createModel,
                 [FromServices] ApplicationDbContext dbContext,
                 [FromServices] IValidator<SubscriptionCreateModel> subscriptionCreateModelValidator,
+                [FromServices] ISecretProtector protector,
+                [FromServices] TimeProvider timeProvider,
                 HttpRequest request,
                 CancellationToken cancellationToken) =>
             {
@@ -108,9 +103,11 @@ namespace WebhookRESTAPI.Features.Webhooks.Endpoints
                     SubscriberId = createModel.SubscriberId,
                     EventType = createModel.EventType,
                     CallbackUrl = createModel.CallbackUrl,
-                    Secret = createModel.Secret,
-                    CreatedAt = DateTimeOffset.UtcNow,
-                    LastUpdated = DateTimeOffset.UtcNow,
+                    Secret = protector.Protect(createModel.Secret!),
+                    SecretIsProtected = true,
+                    IsActive = true,
+                    CreatedAt = timeProvider.GetUtcNow(),
+                    LastUpdated = timeProvider.GetUtcNow(),
                 };
 
                 var createdSubscription= await dbContext.Subscriptions.AddAsync(newSubscription, cancellationToken);
@@ -120,14 +117,15 @@ namespace WebhookRESTAPI.Features.Webhooks.Endpoints
                     createdSubscription.Entity.Id,
                     createdSubscription.Entity.SubscriberId, 
                     createdSubscription.Entity.EventType, 
-                    createdSubscription.Entity.CallbackUrl,
-                    createdSubscription.Entity.Secret);
+                    createdSubscription.Entity.CallbackUrl);
                 
                 return Results.Ok(savedSubscription);
             })
             .WithTags(groupName)
             .WithDescription("Creates a subscription to a webhook event")
             .WithSummary("Create a subscription")
+            .RequireRateLimiting(RateLimiting.Subscriptions)
+            .Produces(StatusCodes.Status429TooManyRequests)
             .Produces<SubscriptionViewModel>(StatusCodes.Status200OK)
             .ProducesValidationProblem()
             .Produces(StatusCodes.Status500InternalServerError)
@@ -159,8 +157,7 @@ namespace WebhookRESTAPI.Features.Webhooks.Endpoints
                         it.Id,
                         it.SubscriberId, 
                         it.EventType, 
-                        it.CallbackUrl,
-                        it.Secret))
+                        it.CallbackUrl))
                     .ToListAsync(cancellationToken);
 
                 return Results.Ok(subscriptions);
@@ -168,6 +165,8 @@ namespace WebhookRESTAPI.Features.Webhooks.Endpoints
             .WithTags(groupName)
             .WithDescription("Gets a list subscriptions based on the subscriber.")
             .WithSummary("Get subscriptions")
+            .RequireRateLimiting(RateLimiting.Subscriptions)
+            .Produces(StatusCodes.Status429TooManyRequests)
             .Produces<List<SubscriptionViewModel>>(StatusCodes.Status200OK)
             .ProducesValidationProblem()
             .Produces(StatusCodes.Status500InternalServerError)
@@ -176,6 +175,7 @@ namespace WebhookRESTAPI.Features.Webhooks.Endpoints
             group.MapDelete("/{subscriptionId:guid}", async (
                 Guid subscriptionId,
                 [FromServices] ApplicationDbContext dbContext,
+                [FromServices] TimeProvider timeProvider,
                 HttpRequest request,
                 CancellationToken cancellationToken) =>
             {
@@ -193,14 +193,13 @@ namespace WebhookRESTAPI.Features.Webhooks.Endpoints
                 }
 
                 var subscription= await dbContext.Subscriptions
-                                            .FirstOrDefaultAsync(sub => sub.SubscriberId == subscriptionId && sub.IsActive, cancellationToken);
+                                            .FirstOrDefaultAsync(sub => sub.Id == subscriptionId && sub.IsActive, cancellationToken);
                 if (subscription is null)
                     return Results.NotFound();
                 
                 subscription.IsActive = false;
-                subscription.LastUpdated = DateTimeOffset.UtcNow;
+                subscription.LastUpdated = timeProvider.GetUtcNow();
 
-                var updatedSubscription = dbContext.Subscriptions.Update(subscription);
                 await dbContext.SaveChangesAsync(cancellationToken);
 
                 return Results.Ok();
@@ -208,6 +207,8 @@ namespace WebhookRESTAPI.Features.Webhooks.Endpoints
             .WithTags(groupName)
             .WithDescription("Deletes a subscription")
             .WithSummary("Delete subscription")
+            .RequireRateLimiting(RateLimiting.Subscriptions)
+            .Produces(StatusCodes.Status429TooManyRequests)
             .Produces(StatusCodes.Status200OK)
             .ProducesValidationProblem()
             .Produces(StatusCodes.Status404NotFound)
@@ -219,6 +220,8 @@ namespace WebhookRESTAPI.Features.Webhooks.Endpoints
                 [FromBody] SubscriptionUpdateModel updateModel,
                 [FromServices] ApplicationDbContext dbContext,
                 [FromServices] IValidator<SubscriptionUpdateModel> subscriptionUpdateModelValidator,
+                [FromServices] ISecretProtector protector,
+                [FromServices] TimeProvider timeProvider,
                 HttpRequest request,
                 CancellationToken cancellationToken) =>
             {
@@ -242,15 +245,15 @@ namespace WebhookRESTAPI.Features.Webhooks.Endpoints
                 }
                 
                 var subscription= await dbContext.Subscriptions
-                                            .FirstOrDefaultAsync(sub => sub.SubscriberId == subscriptionId && sub.IsActive, cancellationToken);
+                                            .FirstOrDefaultAsync(sub => sub.Id == subscriptionId && sub.IsActive, cancellationToken);
                 if (subscription is null)
                     return Results.NotFound();
                 
                 subscription.CallbackUrl = updateModel.CallbackUrl;
-                subscription.Secret = updateModel.Secret;
-                subscription.LastUpdated = DateTimeOffset.UtcNow;
+                subscription.Secret = protector.Protect(updateModel.Secret!);
+                subscription.SecretIsProtected = true;
+                subscription.LastUpdated = timeProvider.GetUtcNow();
 
-                var updatedSubscription = dbContext.Subscriptions.Update(subscription);
                 await dbContext.SaveChangesAsync(cancellationToken);
 
                 return Results.Ok();
@@ -258,6 +261,8 @@ namespace WebhookRESTAPI.Features.Webhooks.Endpoints
             .WithTags(groupName)
             .WithDescription("Updates a subscription")
             .WithSummary("Update a subscription")
+            .RequireRateLimiting(RateLimiting.Subscriptions)
+            .Produces(StatusCodes.Status429TooManyRequests)
             .Produces(StatusCodes.Status200OK)
             .ProducesValidationProblem()
             .Produces(StatusCodes.Status404NotFound)
