@@ -51,8 +51,6 @@ namespace WebhookRESTAPI
                 });
                 
                 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-                builder.Services.AddEndpointsApiExplorer();
-                builder.Services.AddSwaggerGen();
                 builder.Services.AddOpenApi();
 
                 var app = builder.Build();
@@ -65,13 +63,12 @@ namespace WebhookRESTAPI
                 }
                 app.MapOpenApi();
 
-                app.MapScalarApiReference(options =>
+                app.MapScalarApiReference("/docs", options =>
                 {
                     options.Title = "Webhook API";
                     options.Theme = ScalarTheme.Default;
                     options.ShowSidebar = true;
                     options.DarkMode = true;
-                    options.EndpointPathPrefix = "/docs/{documentName}";
                     options.DefaultHttpClient = new(ScalarTarget.CSharp, ScalarClient.HttpClient);
                 });
 
